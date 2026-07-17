@@ -44,3 +44,30 @@ class TestEvalRunner:
         result = self._eval_result()
         for cid in case_ids:
             assert cid in result.stdout, f"Case {cid} not found in eval output"
+
+
+class TestHybridEvalRunner:
+    """The dense-vs-hybrid comparison must run without regressing dense hits."""
+
+    def _eval_result(self) -> subprocess.CompletedProcess:
+        root = Path(__file__).resolve().parent.parent
+        env = {**os.environ, "PYTHONPATH": str(root)}
+        return subprocess.run(
+            [sys.executable, "evals/run_hybrid_eval.py"],
+            capture_output=True,
+            text=True,
+            cwd=root,
+            env=env,
+        )
+
+    def test_hybrid_eval_runs_without_regression(self) -> None:
+        result = self._eval_result()
+        assert result.returncode == 0, (
+            f"hybrid eval reported a regression (exit {result.returncode}):\n"
+            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
+
+    def test_hybrid_eval_prints_comparison(self) -> None:
+        result = self._eval_result()
+        assert "Dense vs Hybrid" in result.stdout
+        assert "source hits:" in result.stdout

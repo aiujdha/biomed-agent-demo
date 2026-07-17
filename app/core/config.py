@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     embedding_dimension: int = 384
     embedding_device: str = "cpu"
 
+    # --- Retrieval ---
+    # "dense" (default, FAISS only) or "hybrid" (dense + BM25 fused via RRF).
+    rag_mode: Literal["dense", "hybrid"] = "dense"
+    rrf_k: int = 60
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
 

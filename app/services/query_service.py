@@ -2,6 +2,7 @@ import re
 
 from app.llm.client import LLMClient
 from app.rag.embeddings import EmbeddingModel
+from app.rag.hybrid import hybrid_retrieve
 from app.rag.prompts import DISCLAIMER, RAG_SYSTEM_PROMPT
 from app.rag.vector_store import FaissVectorStore, SearchResult
 from app.schemas.query import QueryResponse, SourceChunk
@@ -48,21 +49,37 @@ class QueryService:
         vector_store: FaissVectorStore,
         embedding_model: EmbeddingModel,
         llm_client: LLMClient,
+        rag_mode: str = "dense",
+        rrf_k: int = 60,
     ) -> None:
         self.vector_store = vector_store
         self.embedding_model = embedding_model
         self.llm_client = llm_client
+        self.rag_mode = rag_mode
+        self.rrf_k = rrf_k
 
     def retrieve_sources(self, question: str, top_k: int) -> list[SourceChunk]:
         query_vector = self.embedding_model.embed_query(question)
-        fetch_k = max(top_k * 4, top_k)
-        results = self.vector_store.search(query_vector=query_vector, top_k=fetch_k)
-        terms = _query_terms(question)
-        results = sorted(
-            results,
-            key=lambda result: (_keyword_overlap_score(result, terms), result.score),
-            reverse=True,
-        )[:top_k]
+        if self.rag_mode == "hybrid":
+            results = hybrid_retrieve(
+                vector_store=self.vector_store,
+                query_vector=query_vector,
+                query_text=question,
+                top_k=top_k,
+                rrf_k=self.rrf_k,
+            )
+        else:
+            fetch_k = max(top_k * 4, top_k)
+            results = self.vector_store.search(query_vector=query_vector, top_k=fetch_k)
+            terms = _query_terms(question)
+            results = sorted(
+                results,
+                key=lambda result: (
+                    _keyword_overlap_score(result, terms),
+                    result.score,
+                ),
+                reverse=True,
+            )[:top_k]
         sources = []
         for result in results:
             citation_id = f"{result.chunk.source}#{result.chunk.chunk_index}"

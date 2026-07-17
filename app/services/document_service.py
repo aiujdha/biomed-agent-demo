@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from app.ingestion.pipeline import build_sample_chunks
-from app.rag.embeddings import HashEmbeddingModel
+from app.rag.embeddings import EmbeddingModel
 from app.rag.vector_store import FaissVectorStore
 from app.schemas.documents import IngestResponse
 
@@ -11,7 +11,7 @@ class DocumentService:
         self,
         samples_dir: Path,
         vector_store: FaissVectorStore,
-        embedding_model: HashEmbeddingModel,
+        embedding_model: EmbeddingModel,
         vector_store_path: str = ".local/faiss",
     ) -> None:
         self.samples_dir = samples_dir

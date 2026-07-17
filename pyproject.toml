@@ -12,6 +12,7 @@ dependencies = [
     "faiss-cpu>=1.14.3",
     "numpy>=2.4.6",
     "langgraph>=1.2.6",
+    "rank-bm25>=0.2.2",
 ]
 
 [project.optional-dependencies]

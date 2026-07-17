@@ -14,6 +14,13 @@ dependencies = [
     "langgraph>=1.2.6",
 ]
 
+[project.optional-dependencies]
+# Semantic embedding provider. NOT installed by default — install explicitly with
+# `uv sync --extra semantic` and set EMBEDDING_PROVIDER=sentence to enable.
+semantic = [
+    "sentence-transformers>=2.7.0",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:cacheprovider"

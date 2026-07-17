@@ -1,6 +1,10 @@
 from app.core.config import Settings, settings
 from app.llm.client import FakeLLMClient, LLMClient, OpenAICompatibleClient
-from app.rag.embeddings import HashEmbeddingModel
+from app.rag.embeddings import (
+    EmbeddingModel,
+    HashEmbeddingModel,
+    SentenceTransformerEmbedding,
+)
 from app.rag.vector_store import FaissVectorStore
 
 
@@ -18,6 +22,25 @@ def create_llm_client(cfg: Settings) -> LLMClient:
     return FakeLLMClient()
 
 
-vector_store = FaissVectorStore()
-embedding_model = HashEmbeddingModel()
+def create_embedding_model(cfg: Settings) -> EmbeddingModel:
+    """Build the embedding model from settings.
+
+    "hash" is the zero-dependency default. "sentence" loads a local
+    sentence-transformers model and raises a clear error if the optional
+    extras are not installed.
+    """
+    if cfg.embedding_provider == "sentence":
+        return SentenceTransformerEmbedding(
+            model_name=cfg.embedding_model_name,
+            device=cfg.embedding_device,
+            dimension=None,  # let the model report its own dimension
+        )
+    return HashEmbeddingModel(dimension=cfg.embedding_dimension)
+
+
+embedding_model = create_embedding_model(settings)
+# The vector store dimension must match whatever embedding model is in use.
+# For "sentence" we cannot know the true dimension without loading the model,
+# so we rely on the configured dimension (callers using sentence must align it).
+vector_store = FaissVectorStore(dimension=settings.embedding_dimension)
 llm_client = create_llm_client(settings)

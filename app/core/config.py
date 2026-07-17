@@ -13,6 +13,14 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
 
+    # --- Embedding Provider ---
+    # "hash" (default, zero-dep, runs offline/CI) or "sentence" (local semantic
+    # model via sentence-transformers; requires the optional [semantic] extras).
+    embedding_provider: Literal["hash", "sentence"] = "hash"
+    embedding_model_name: str = "BAAI/bge-m3"
+    embedding_dimension: int = 384
+    embedding_device: str = "cpu"
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
 

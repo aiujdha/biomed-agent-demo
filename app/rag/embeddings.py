@@ -28,3 +28,43 @@ class HashEmbeddingModel:
         if norm == 0:
             return vector
         return [value / norm for value in vector]
+
+
+class SentenceTransformerEmbedding:
+    """Local semantic embedding backed by sentence-transformers.
+
+    The sentence-transformers/torch dependencies are NOT installed by default;
+    install the optional extras (`uv sync --extra semantic`) and set
+    `EMBEDDING_PROVIDER=sentence`. Imports are deferred so the default "hash"
+    path stays zero-dependency.
+    """
+
+    def __init__(
+        self,
+        model_name: str = "BAAI/bge-m3",
+        device: str = "cpu",
+        dimension: int | None = None,
+    ) -> None:
+        try:
+            from sentence_transformers import SentenceTransformer
+        except ImportError as exc:  # pragma: no cover - exercised via monkeypatch
+            raise RuntimeError(
+                "embedding_provider='sentence' requires the optional [semantic] "
+                "extras. Install with `uv sync --extra semantic`, or switch to "
+                "embedding_provider='hash'."
+            ) from exc
+        self._model = SentenceTransformer(model_name, device=device)
+        # Prefer the model's true output dimension when the caller does not pin one.
+        self.dimension = dimension or self._model.get_sentence_embedding_dimension()
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        embs = self._model.encode(
+            texts, normalize_embeddings=True, convert_to_numpy=True
+        )
+        return [emb.tolist() for emb in embs]
+
+    def embed_query(self, text: str) -> list[float]:
+        emb = self._model.encode(
+            text, normalize_embeddings=True, convert_to_numpy=True
+        )
+        return emb.tolist()

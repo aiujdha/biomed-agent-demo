@@ -25,3 +25,6 @@ wheels/
 # OS
 .DS_Store
 Thumbs.db
+
+# Serena MCP/IDE metadata
+.serena/

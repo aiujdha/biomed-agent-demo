@@ -9,7 +9,12 @@ score(d) = sum over retrievers of 1 / (k + rank_in_that_retriever(d))
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from app.rag.vector_store import FaissVectorStore, SearchResult
+
+if TYPE_CHECKING:
+    from app.rag.reranker import Reranker
 
 
 def rrf_fusion(
@@ -71,11 +76,14 @@ def hybrid_retrieve(
     top_k: int,
     rrf_k: int = 60,
     candidate_multiplier: int = 4,
+    reranker: "Reranker | None" = None,
 ) -> list[SearchResult]:
-    """Run dense + sparse retrieval and fuse via RRF, returning the top_k.
+    """Run dense + sparse retrieval, fuse via RRF, optionally rerank.
 
     Each retriever is over-fetched (top_k * candidate_multiplier) so RRF has
-    enough overlap to fuse on; the final top_k is taken after fusion.
+    enough overlap to fuse on. If a reranker is provided, the fused list is
+    reranked (cross-encoder) before truncating to top_k; otherwise the fused
+    list is truncated directly.
     """
     if top_k <= 0:
         return []
@@ -83,4 +91,9 @@ def hybrid_retrieve(
     dense = vector_store.search(query_vector=query_vector, top_k=fetch_k)
     sparse = vector_store.sparse_search(query=query_text, top_k=fetch_k)
     fused = rrf_fusion(dense, sparse, k=rrf_k)
-    return fused[:top_k]
+    if reranker is None:
+        return fused[:top_k]
+    # Give the reranker a wider pool than top_k so it can promote a strong
+    # candidate that RRF ranked below the cut.
+    rerank_pool = fused[: max(top_k * 2, top_k)]
+    return reranker.rerank(query=query_text, results=rerank_pool, top_k=top_k)

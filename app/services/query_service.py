@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import re
+from typing import TYPE_CHECKING
 
 from app.llm.client import LLMClient
 from app.rag.embeddings import EmbeddingModel
@@ -6,6 +9,9 @@ from app.rag.hybrid import hybrid_retrieve
 from app.rag.prompts import DISCLAIMER, RAG_SYSTEM_PROMPT
 from app.rag.vector_store import FaissVectorStore, SearchResult
 from app.schemas.query import QueryResponse, SourceChunk
+
+if TYPE_CHECKING:
+    from app.rag.reranker import Reranker
 
 
 STOP_WORDS = {
@@ -51,12 +57,14 @@ class QueryService:
         llm_client: LLMClient,
         rag_mode: str = "dense",
         rrf_k: int = 60,
+        reranker: Reranker | None = None,
     ) -> None:
         self.vector_store = vector_store
         self.embedding_model = embedding_model
         self.llm_client = llm_client
         self.rag_mode = rag_mode
         self.rrf_k = rrf_k
+        self.reranker = reranker
 
     def retrieve_sources(self, question: str, top_k: int) -> list[SourceChunk]:
         query_vector = self.embedding_model.embed_query(question)
@@ -67,6 +75,7 @@ class QueryService:
                 query_text=question,
                 top_k=top_k,
                 rrf_k=self.rrf_k,
+                reranker=self.reranker,
             )
         else:
             fetch_k = max(top_k * 4, top_k)

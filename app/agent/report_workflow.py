@@ -4,12 +4,14 @@ from langgraph.graph import END, START, StateGraph
 
 from app.agent.state import ReportState
 from app.agent.tools import (
+    assess_retrieval_quality,
     extract_trial_fields,
     retrieve_documents,
+    rewrite_query,
     summarize_findings,
 )
 from app.extraction.schemas import ClinicalTrialExtraction
-from app.schemas.agent import AgentReportResponse, AgentStep
+from app.schemas.agent import AgentReportResponse, AgentStep, TraceNode
 from app.schemas.query import SourceChunk
 from app.services.extraction_service import ExtractionService
 from app.services.query_service import QueryService
@@ -22,15 +24,55 @@ def _select_trial_document_id(sources: list[SourceChunk]) -> str | None:
     return None
 
 
+def _build_trace_tree(steps: list[AgentStep]) -> TraceNode:
+    """Fold the flat step list into a single chain trace.
+
+    The workflow is linear, so the trace is a left-nested chain of single-child
+    nodes. This shape is forward-compatible with branching workflows, which can
+    emit a real tree by writing children directly.
+    """
+    if not steps:
+        return TraceNode(step="root", status="success", summary="no steps", children=[])
+    # build from the end: last step is the leaf
+    node = TraceNode(step=steps[-1].name, status=steps[-1].status, summary=steps[-1].summary)
+    for step in reversed(steps[:-1]):
+        node = TraceNode(
+            step=step.name, status=step.status, summary=step.summary, children=[node]
+        )
+    return node
+
+
 def _build_graph(
     query_service: QueryService,
     extraction_service: ExtractionService,
+    replan_max_retries: int = 1,
 ) -> Any:
     def retrieve_node(state: ReportState) -> dict:
-        sources = retrieve_documents(query_service, state["topic"])
-        summary = f"Retrieved {len(sources)} source chunks."
-        step = AgentStep(name="retrieve_documents", status="success", summary=summary)
-        return {"sources": sources, "steps": [step]}
+        produced_steps: list[AgentStep] = []
+        query = state["topic"]
+        sources: list[SourceChunk] = []
+        for attempt in range(replan_max_retries + 1):
+            sources = retrieve_documents(query_service, query)
+            ok, reason = assess_retrieval_quality(sources)
+            summary = f"Retrieved {len(sources)} source chunks ({reason})."
+            if attempt > 0:
+                summary = f"Re-retrieval attempt {attempt}: {summary}"
+            produced_steps.append(
+                AgentStep(name="retrieve_documents", status="success", summary=summary)
+            )
+            if ok or attempt >= replan_max_retries:
+                break
+            # quality low: rewrite and retry
+            new_query = rewrite_query(query, reason)
+            produced_steps.append(
+                AgentStep(
+                    name="retrieve_documents",
+                    status="skipped",
+                    summary=f"Quality low ({reason}); rewrote query for retry.",
+                )
+            )
+            query = new_query
+        return {"sources": sources, "steps": produced_steps}
 
     def extract_node(state: ReportState) -> dict:
         sources = state["sources"]
@@ -114,8 +156,11 @@ class ReportWorkflow:
         self,
         query_service: QueryService,
         extraction_service: ExtractionService,
+        replan_max_retries: int = 1,
     ) -> None:
-        self._graph = _build_graph(query_service, extraction_service)
+        self._graph = _build_graph(
+            query_service, extraction_service, replan_max_retries=replan_max_retries
+        )
 
     def run(self, topic: str) -> AgentReportResponse:
         initial: ReportState = {
@@ -135,4 +180,5 @@ class ReportWorkflow:
                 f"{source.source}#{source.chunk_index}"
                 for source in final["sources"]
             ],
+            trace_tree=_build_trace_tree(final["steps"]),
         )

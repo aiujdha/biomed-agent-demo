@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     rag_mode: Literal["dense", "hybrid"] = "dense"
     rrf_k: int = 60
 
+    # --- Reranker ---
+    # "none" (default, no rerank) or "bge" (BGE cross-encoder; needs [semantic]).
+    reranker_provider: Literal["none", "bge"] = "none"
+    reranker_model_name: str = "BAAI/bge-reranker-base"
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
 

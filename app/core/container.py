@@ -5,6 +5,7 @@ from app.rag.embeddings import (
     HashEmbeddingModel,
     SentenceTransformerEmbedding,
 )
+from app.rag.reranker import BgeRerankerModel, NoopReranker, Reranker
 from app.rag.vector_store import FaissVectorStore
 
 
@@ -38,9 +39,24 @@ def create_embedding_model(cfg: Settings) -> EmbeddingModel:
     return HashEmbeddingModel(dimension=cfg.embedding_dimension)
 
 
+def create_reranker(cfg: Settings) -> Reranker:
+    """Build the reranker from settings.
+
+    "none" is the zero-dependency default (no rerank). "bge" loads a BGE
+    cross-encoder and raises a clear error if the optional [semantic] extras
+    are not installed.
+    """
+    if cfg.reranker_provider == "bge":
+        return BgeRerankerModel(
+            model_name=cfg.reranker_model_name, device=cfg.embedding_device
+        )
+    return NoopReranker()
+
+
 embedding_model = create_embedding_model(settings)
 # The vector store dimension must match whatever embedding model is in use.
 # For "sentence" we cannot know the true dimension without loading the model,
 # so we rely on the configured dimension (callers using sentence must align it).
 vector_store = FaissVectorStore(dimension=settings.embedding_dimension)
 llm_client = create_llm_client(settings)
+reranker = create_reranker(settings)

@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     reranker_provider: Literal["none", "bge"] = "none"
     reranker_model_name: str = "BAAI/bge-reranker-base"
 
+    # --- Query Rewrite ---
+    # When true and an LLM client is configured, multi-query retrieval runs
+    # (standalone + step_back + HyDE variants fused by weight).
+    query_rewrite_enabled: bool = False
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
 

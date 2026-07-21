@@ -5,12 +5,13 @@ from typing import TYPE_CHECKING
 
 from app.llm.client import LLMClient
 from app.rag.embeddings import EmbeddingModel
-from app.rag.hybrid import hybrid_retrieve
+from app.rag.hybrid import hybrid_retrieve, multi_query_hybrid_retrieve
 from app.rag.prompts import DISCLAIMER, RAG_SYSTEM_PROMPT
 from app.rag.vector_store import FaissVectorStore, SearchResult
 from app.schemas.query import QueryResponse, SourceChunk
 
 if TYPE_CHECKING:
+    from app.query_rewrite.rewriter import QueryRewriter
     from app.rag.reranker import Reranker
 
 
@@ -58,6 +59,7 @@ class QueryService:
         rag_mode: str = "dense",
         rrf_k: int = 60,
         reranker: Reranker | None = None,
+        query_rewriter: "QueryRewriter | None" = None,
     ) -> None:
         self.vector_store = vector_store
         self.embedding_model = embedding_model
@@ -65,30 +67,42 @@ class QueryService:
         self.rag_mode = rag_mode
         self.rrf_k = rrf_k
         self.reranker = reranker
+        self.query_rewriter = query_rewriter
 
     def retrieve_sources(self, question: str, top_k: int) -> list[SourceChunk]:
-        query_vector = self.embedding_model.embed_query(question)
-        if self.rag_mode == "hybrid":
-            results = hybrid_retrieve(
+        if self.rag_mode == "hybrid" and self.query_rewriter is not None:
+            variants = self.query_rewriter.rewrite(question)
+            results = multi_query_hybrid_retrieve(
                 vector_store=self.vector_store,
-                query_vector=query_vector,
-                query_text=question,
+                embedding_model=self.embedding_model,
+                variants=variants,
                 top_k=top_k,
                 rrf_k=self.rrf_k,
                 reranker=self.reranker,
             )
         else:
-            fetch_k = max(top_k * 4, top_k)
-            results = self.vector_store.search(query_vector=query_vector, top_k=fetch_k)
-            terms = _query_terms(question)
-            results = sorted(
-                results,
-                key=lambda result: (
-                    _keyword_overlap_score(result, terms),
-                    result.score,
-                ),
-                reverse=True,
-            )[:top_k]
+            query_vector = self.embedding_model.embed_query(question)
+            if self.rag_mode == "hybrid":
+                results = hybrid_retrieve(
+                    vector_store=self.vector_store,
+                    query_vector=query_vector,
+                    query_text=question,
+                    top_k=top_k,
+                    rrf_k=self.rrf_k,
+                    reranker=self.reranker,
+                )
+            else:
+                fetch_k = max(top_k * 4, top_k)
+                results = self.vector_store.search(query_vector=query_vector, top_k=fetch_k)
+                terms = _query_terms(question)
+                results = sorted(
+                    results,
+                    key=lambda result: (
+                        _keyword_overlap_score(result, terms),
+                        result.score,
+                    ),
+                    reverse=True,
+                )[:top_k]
         sources = []
         for result in results:
             citation_id = f"{result.chunk.source}#{result.chunk.chunk_index}"

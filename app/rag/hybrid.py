@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from app.rag.vector_store import FaissVectorStore, SearchResult
 
 if TYPE_CHECKING:
+    from app.rag.embeddings import EmbeddingModel
     from app.rag.reranker import Reranker
 
 
@@ -97,3 +98,50 @@ def hybrid_retrieve(
     # candidate that RRF ranked below the cut.
     rerank_pool = fused[: max(top_k * 2, top_k)]
     return reranker.rerank(query=query_text, results=rerank_pool, top_k=top_k)
+
+
+def multi_query_hybrid_retrieve(
+    vector_store: FaissVectorStore,
+    embedding_model: "EmbeddingModel",
+    variants: list,  # list[app.query_rewrite.RewriteVariant]
+    top_k: int,
+    rrf_k: int = 60,
+    candidate_multiplier: int = 4,
+    reranker: "Reranker | None" = None,
+) -> list[SearchResult]:
+    """Run hybrid retrieval for each query variant and fuse by variant weight.
+
+    Each variant retrieves top_k candidates; a chunk's final score is the
+    max over variants of (variant_weight * rrf_score). max (not sum) avoids
+    over-counting chunks that many lexical-similar variants all retrieve.
+    """
+    if top_k <= 0 or not variants:
+        return []
+    primary = variants[0].query  # the highest-weight variant, for reranker text
+    accumulated: dict[str, float] = {}
+    payload: dict[str, SearchResult] = {}
+    for variant in variants:
+        qv = embedding_model.embed_query(variant.query)
+        hits = hybrid_retrieve(
+            vector_store=vector_store,
+            query_vector=qv,
+            query_text=variant.query,
+            top_k=top_k,
+            rrf_k=rrf_k,
+            candidate_multiplier=candidate_multiplier,
+        )
+        for hit in hits:
+            key = _key(hit)
+            scored = float(variant.weight) * hit.score
+            if scored > accumulated.get(key, -1.0):
+                accumulated[key] = scored
+                payload[key] = hit
+    fused = [
+        SearchResult(chunk=payload[k].chunk, score=round(accumulated[k], 6))
+        for k in accumulated
+    ]
+    fused.sort(key=lambda r: r.score, reverse=True)
+    if reranker is None:
+        return fused[:top_k]
+    pool = fused[: max(top_k * 2, top_k)]
+    return reranker.rerank(query=primary, results=pool, top_k=top_k)
